@@ -7,4 +7,6 @@ public class ApiDtos {
  public record ProfileInput(@NotBlank String name,@NotBlank @Email String email,String phone){}
  public record PasswordInput(@NotBlank String currentPassword,@NotBlank @Size(min=8) String newPassword){}
  public record BorrowInput(@NotNull Long bookId){}
+ public record FinePayment(@NotNull @DecimalMin(value="0.01") java.math.BigDecimal amount){}
 }
+

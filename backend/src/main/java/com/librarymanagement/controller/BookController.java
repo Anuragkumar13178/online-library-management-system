@@ -8,6 +8,7 @@ import com.librarymanagement.entity.User;
 import com.librarymanagement.repository.BookRepository;
 import com.librarymanagement.repository.SearchHistoryRepository;
 import com.librarymanagement.service.LibraryService;
+import com.librarymanagement.service.AuditService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.*;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -23,11 +24,13 @@ public class BookController {
     private final BookRepository books;
     private final LibraryService service;
     private final SearchHistoryRepository history;
+    private final AuditService audit;
 
-    public BookController(BookRepository b, LibraryService s, SearchHistoryRepository h) {
+    public BookController(BookRepository b, LibraryService s, SearchHistoryRepository h, AuditService a) {
         books = b;
         service = s;
         history = h;
+        audit = a;
     }
 
     @GetMapping
@@ -91,20 +94,22 @@ public class BookController {
 
     @PostMapping
     @PreAuthorize("hasRole('LIBRARIAN')")
-    public Map<String, Object> create(@Valid @RequestBody BookInput in) {
-        return service.createBookWithNotification(in);
+    public Map<String, Object> create(@Valid @RequestBody BookInput in,Authentication actor,jakarta.servlet.http.HttpServletRequest req) {
+        Map<String,Object> created=service.createBookWithNotification(in);audit.record(actor.getName(),"BOOK_CREATED","BOOK",created.get("id"),"Book added to catalog.",req.getRemoteAddr());return created;
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('LIBRARIAN')")
     public Map<String, Object> update(@PathVariable Long id,
-                                      @Valid @RequestBody BookInput in) {
-        return service.bookView(service.updateBook(id, in));
+                                      @Valid @RequestBody BookInput in,Authentication actor,jakarta.servlet.http.HttpServletRequest req) {
+        Map<String,Object> changed=service.bookView(service.updateBook(id, in));audit.record(actor.getName(),"BOOK_UPDATED","BOOK",id,"Book catalog details updated.",req.getRemoteAddr());return changed;
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('LIBRARIAN')")
-    public void delete(@PathVariable Long id) {
+    public void delete(@PathVariable Long id,Authentication actor,jakarta.servlet.http.HttpServletRequest req) {
         books.delete(service.book(id));
+        audit.record(actor.getName(),"BOOK_DELETED","BOOK",id,"Book removed from catalog.",req.getRemoteAddr());
     }
 }
+

@@ -1,152 +1,175 @@
 # Northstar Online Library Management System
 
-A full-stack campus library application built with React and TypeScript, a Spring Boot REST API, and MySQL. It provides separate librarian and member workspaces. Books, accounts, loans, notifications, and preferences are persisted in MySQL.
+A campus library web app with member and librarian workspaces. The React interface talks to a Spring Boot REST API, which stores catalog, membership, loan, notification, fine, and audit data in MySQL.
 
 ## Features
 
-- Member registration and JWT login with BCrypt password hashing
-- Role-protected librarian and member actions
-- Book catalog search by title, author, and ISBN; genre and availability filters; sorting and pagination
-- Librarian book catalog CRUD and member activation/deactivation
-- Transactional borrowing and returns, pessimistic locking for copies, due dates, and configurable borrowing limits
-- Member loan history, automatically calculated overdue status, and due/overdue reminders
-- Member notification preferences, read/unread status, and librarian announcements
-- Database-backed dashboard numbers, monthly borrowing/return trends, genre distribution, most-borrowed titles, overdue reports, CSV export
-- Responsive React UI, charts, empty/loading/error feedback, and mobile navigation
-- Docker Compose for MySQL, Spring Boot, and Nginx-hosted frontend
+- Member registration and JWT sign-in with BCrypt password hashing and role checks on the API.
+- Book search, filtering, pagination, librarian catalog management, and inventory tracking.
+- Transactional borrowing and returns, borrowing limits, due dates, loan history, and reminders.
+- Fine assessment with a configurable daily amount and grace period, partial or full payments, and librarian waivers.
+- In-app notifications, read state, preferences, announcements, scheduled reminders, and optional SMTP email.
+- Database-backed audit records for sign-ins, catalog changes, member status changes, borrowing, returns, fine actions, and announcements.
+- Librarian reports, metrics, overdue lists, and transaction CSV export.
+- HikariCP connection pooling, Flyway migrations, Docker Compose, and a persistent MySQL volume.
 
-## Technology and architecture
+## Architecture and technologies
 
-- Frontend: React 18, TypeScript, Vite, React Router, Axios, Tailwind CSS, Recharts, Lucide
-- Backend: Java 17, Spring Boot 3, Spring Web, Spring Data JPA/Hibernate, Spring Security, Bean Validation, JWT
-- Database: MySQL 8.4
+- Frontend: React 18, TypeScript, Vite, React Router, Axios, Tailwind CSS, Recharts, and Lucide.
+- Backend: Java 17, Spring Boot 3, Spring MVC, Spring Data JPA/Hibernate, Spring Security, Bean Validation, and JWT.
+- Database: MySQL 8.4. HikariCP is Spring Boot's default connection pool.
+- Deployment: Docker Compose with MySQL, the API, and an Nginx-hosted frontend.
 
-`React pages → Axios API client → REST controllers → service layer → Spring Data repositories → JPA entities → MySQL`
+`React pages → Axios → REST controllers → services → Spring Data repositories → JPA entities → MySQL`
 
-Controllers convert requests and return DTO/map views. Services enforce borrowing, inventory, and profile rules. Borrow and return run in database transactions; borrowing locks the selected book row to prevent overselling its final copy. JWTs are stateless, and librarian routes require the `LIBRARIAN` role on the backend.
+## Project layout
 
-### Data model / ER description
+```text
+backend/       Spring Boot API, migrations, and Java tests
+frontend/      React + TypeScript application
+database/      Database reference and sample data
+docker-compose.yml
+.env.example
+```
 
-- `users`: unique email, role, account status, BCrypt hash, profile and timestamps
-- `books`: unique ISBN, descriptive catalog fields, total quantity, and available copies
-- `transactions`: many-to-one book and member links, borrow/due/return dates, and status
-- `notifications`: recipient, message/type, read state, timestamp
-- `notification_preferences`: one preference row per member
+## Database model
 
-The database schema is created by Hibernate for local/demo startup. `database/schema.sql` documents database creation; for a production deployment, use versioned migrations and set `DDL_AUTO=validate`.
+The main tables are `users`, `books`, `transactions`, `notifications`, `notification_preferences`, and `search_history`. Fine records link one-to-one to a loan and store assessed amount, payments, balance, status, and assessment date. `audit_logs` records actor identifier, action, entity, description, timestamp, and an IP address when available. Audit endpoints are read-only and restricted to librarians.
 
-## Run with Docker
+## Prerequisites
 
-1. Install Docker Desktop with Compose.
-2. Copy `.env.example` to `.env`. Set unique values for `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, and `JWT_SECRET`. Set `DEMO_LIBRARIAN_PASSWORD` and `DEMO_MEMBER_PASSWORD` to passwords you choose (at least 8 characters). These are read from the environment; no demo password is committed in the source.
-3. Start the stack:
+- Docker Desktop with Compose for the full stack, or Java 17+, Maven 3.9+, Node.js 20+ with Corepack/pnpm for separate local services.
+- A MySQL 8 database for a non-local backend profile.
+
+## Docker setup
+
+1. Copy `.env.example` to `.env` and replace the database and JWT values with unique strong secrets. Set demo passwords if you want seeded demo accounts. Do not use the example values for a public deployment.
+2. Start the stack from the project root:
 
    ```powershell
    docker compose up --build
    ```
 
-4. Open [http://localhost:5173](http://localhost:5173). The API is at [http://localhost:8080](http://localhost:8080).
+3. Open `http://localhost:5173`. The API listens on `http://localhost:8080`; its health check is `http://localhost:8080/actuator/health`.
+4. Stop containers while keeping database data with `docker compose down`. `docker compose down -v` deletes the persistent database volume.
 
-On first startup, the app inserts 20 sample book titles. If demo credentials are configured, it creates the librarian `admin@library.com`, eight member accounts (including `student@library.com`), sample active/returned/overdue loans, member preferences, and welcome notifications. All member demo accounts share the password set in `DEMO_MEMBER_PASSWORD`. To change seed data, update `backend/src/main/java/com/librarymanagement/config/DemoData.java`. Demo accounts are only seeded when the corresponding password environment variable is non-empty.
+The MySQL service has a readiness check; the API runs Flyway before Hibernate validates the schema; the frontend waits for the API health check. Demo book and account data are only seeded when the database is empty and demo passwords are supplied.
 
-To stop the app while preserving the MySQL data volume, run `docker compose down`. To clear the database volume and reseed from scratch, run `docker compose down -v`.
+## Local development
 
-## Run services separately
-
-### Quick local preview on this machine
-
-The local preview is available at [http://localhost:5173](http://localhost:5173). It runs the frontend on Vite and the API on port 8080 using an isolated H2 file database under `backend/data/`; this keeps the existing Windows MySQL instance untouched. Local seeded demo logins are `admin@library.com` and `student@library.com`. The password for this machine's preview is kept in the ignored `.run/demo-credentials.txt` file, not in source control.
-
-After a reboot, run `.\run-local.ps1` from PowerShell to start the two local servers again.
-
-### MySQL/Docker deployment
-
-### MySQL
-
-Create a MySQL 8 database named `library`. Set `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` for the backend, plus `JWT_SECRET` (at least 32 bytes), `BORROWING_LIMIT`, `BORROWING_DAYS`, and `CORS_ORIGIN` as needed. See `backend/src/main/resources/application-example.properties`.
-
-### Backend
-
-Requires Java 17+ and Maven 3.9+.
+The repository's local profile uses an H2 file database at `backend/data/library`, Hibernate update mode, and disables Flyway. This preserves a convenient isolated development setup. Start the API in PowerShell:
 
 ```powershell
 cd backend
+$env:SPRING_PROFILES_ACTIVE = "local"
 mvn spring-boot:run
 ```
 
-The API listens on port 8080 by default. Hibernate uses `update` for the demo; use migrations and `DDL_AUTO=validate` for production.
-
-### Frontend
-
-Requires Node.js 20+ and npm.
+Install frontend dependencies and start Vite in another terminal:
 
 ```powershell
 cd frontend
-npm install
+corepack enable
+pnpm install --frozen-lockfile
 $env:VITE_API_URL = "http://localhost:8080/api"
-npm run dev
+pnpm dev
 ```
 
-Vite serves the UI at port 5173. When deployed with Compose, Nginx proxies `/api` to the backend.
+For a MySQL backend, configure `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, and `JWT_SECRET`, and leave Flyway enabled. Outside the local profile, database passwords and JWT secrets have no application default.
+
+## Environment variables
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | JDBC connection | Local MySQL URL, `library`, password required |
+| `DB_POOL_MAX_SIZE`, `DB_POOL_MIN_IDLE` | Hikari pool size | `10`, `2` |
+| `DB_POOL_CONNECTION_TIMEOUT_MS` | Wait for a connection | `30000` |
+| `DB_POOL_IDLE_TIMEOUT_MS`, `DB_POOL_MAX_LIFETIME_MS` | Idle/lifetime limits | `600000`, `1800000` |
+| `JWT_SECRET`, `JWT_EXPIRATION_MS` | JWT signing and lifetime | Secret required, `86400000` ms |
+| `DDL_AUTO` | Hibernate schema behavior | `validate` outside local profile |
+| `FINE_PER_DAY`, `FINE_GRACE_DAYS` | Fine amount and grace period | `1.00`, `0` |
+| `REMINDER_CRON`, `REMINDER_TIMEZONE` | Reminder schedule | Daily at 09:00, `Asia/Kolkata` |
+| `MAIL_ENABLED`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Optional SMTP delivery | Disabled |
+| `CORS_ORIGIN` | Allowed browser origin | `http://localhost:5173` |
+| `BORROWING_LIMIT`, `BORROWING_DAYS` | Loan rules | `5`, `14` |
+
+See `.env.example` for a Docker-ready variable list.
+
+## Authentication and access
+
+Register at `POST /api/auth/register`, then sign in at `POST /api/auth/login`. Send the returned token as `Authorization: Bearer <token>`. Librarian APIs use backend role checks; hiding a page in the frontend is not the security boundary. The API is stateless. Sign-out is recorded server-side, while the browser removes its session token. Sign-in attempts are limited in memory per application process and client IP.
 
 ## API overview
 
-Authenticated calls include `Authorization: Bearer <JWT>`.
-
 | Method | Route | Access | Purpose |
 |---|---|---|---|
-| POST | `/api/auth/register` | Public | Register as a member |
-| POST | `/api/auth/login` | Public | Login; returns JWT and public user details |
-| GET | `/api/books?page=0&size=12&search=java&genre=Computer%20Science&available=true` | Public | Search/filter/sort/paginate books |
-| GET | `/api/books/{id}` | Public | Book detail |
-| POST, PUT, DELETE | `/api/books[/{id}]` | Librarian | Catalog CRUD |
-| GET | `/api/members` | Librarian | Search/list members |
-| PUT | `/api/members/{id}` | Librarian | Update member details |
-| PATCH | `/api/members/{id}/status?status=INACTIVE` | Librarian | Activate/deactivate member |
-| GET, PUT | `/api/members/me` | Authenticated | Read/update own profile |
-| POST | `/api/transactions/borrow` | Member | Borrow using `{ "bookId": 1 }` |
-| PUT | `/api/transactions/{id}/return` | Owner or librarian | Return a book |
-| GET | `/api/transactions/my` | Authenticated | Current user's loan history |
-| GET | `/api/transactions` | Librarian | All loans |
-| GET | `/api/notifications` | Authenticated | List notifications and unread count |
-| PUT | `/api/notifications/{id}/read`, `/read-all` | Owner | Mark notifications read |
-| GET, PUT | `/api/notifications/preferences` | Authenticated | Read/update reminder preferences |
-| POST | `/api/notifications` | Librarian | Send an announcement to members |
-| PUT | `/api/profile/password` | Authenticated | Change password after current-password check |
-| GET | `/api/reports/dashboard` | Librarian | Database-backed summary metrics |
-| GET | `/api/reports/borrowing-trends`, `/return-trends` | Librarian | Monthly trends |
-| GET | `/api/reports/most-borrowed`, `/genre-distribution`, `/overdue` | Librarian | Report datasets |
-| GET | `/api/reports/transactions.csv` | Librarian | Download transaction CSV |
+| `POST` | `/api/auth/register`, `/login`, `/logout` | Public, public, signed in | Register, sign in, record sign-out |
+| `GET` | `/api/books` | Public | Search, filter, sort, and paginate books |
+| `POST`, `PUT`, `DELETE` | `/api/books[/{id}]` | Librarian | Catalog management |
+| `POST` | `/api/transactions/borrow` | Member | Borrow a book |
+| `PUT` | `/api/transactions/{id}/return` | Owner or librarian | Return a loan |
+| `GET` | `/api/transactions/my` | Signed in | Current user's loan history |
+| `GET` | `/api/fines/my` | Signed in | Current user's assessed fine records |
+| `GET` | `/api/fines` | Librarian | Fine register |
+| `PUT` | `/api/fines/{id}/payment`, `/waive` | Librarian | Record a payment or waiver |
+| `GET` | `/api/notifications`, `/preferences` | Signed in | Notification history and preferences |
+| `POST` | `/api/notifications` | Librarian | Send an in-app announcement |
+| `POST` | `/api/notifications/email-test` | Signed in | Send a test email to the signed-in user's address, if SMTP is configured |
+| `GET` | `/api/audit-logs?page=0&size=25` | Librarian | Paginated audit log; optional `action` and `entityType` filters |
+| `GET` | `/api/reports/dashboard`, `/overdue`, `/member-activity`, `/transactions.csv` | Librarian | Summary, overdue list, paginated borrowing activity, CSV export |
 
-Errors use JSON with `success: false` and a human-readable `message`. Bean validation is applied to request DTOs.
+Request DTOs use Bean Validation. Errors return a JSON message without a stack trace. Catalog title and availability reporting, trend charts, and the most-borrowed and genre endpoints are also available under `/api/reports`.
 
-## Demo credentials
+## Borrowing and fine rules
 
-The seeded email addresses are `admin@library.com` and `student@library.com`. On first run, their passwords are the values you set for `DEMO_LIBRARIAN_PASSWORD` and `DEMO_MEMBER_PASSWORD` in `.env`. Without those values, demo accounts are not created; register a member through the UI and configure a librarian password before startup.
+Borrowing decrements available inventory inside a database transaction and locks the book row. Returns restore one available copy. A fine is assessed at `FINE_PER_DAY` for each calendar day after the due date plus `FINE_GRACE_DAYS`; returning on time creates no fine. Reading a fine list or the librarian dashboard refreshes current overdue assessments, and a unique loan link prevents a second fine record for the same loan. The fine balance is total assessed amount minus payments. Librarians can record partial payments until the balance reaches zero, or waive the remaining balance. Waivers and payments are audited.
 
-## Tests
+## Notifications and email
 
-Backend business-logic tests cover borrowing inventory updates, unavailable titles, borrowing limits, password hashing on registration, and inventory bounds.
+The scheduled job sends in-app due-soon and overdue reminders and assesses overdue fines. Reminder time and timezone are configurable. Repeated reminders for a loan event are checked against the member, type, and stable due-date message. Announcements honor member announcement preferences. SMTP delivery is optional and remains disabled unless enabled and a sender is configured. The email test endpoint sends only to the signed-in user's own address; no test email is reported as sent when SMTP is absent.
+
+## Audit logging
+
+Librarians can view `/api/audit-logs` in the dashboard and filter by action or entity type. Records avoid passwords, tokens, and request bodies. IP addresses are stored only when the server provides one. Current records describe important actions but do not store a full before-and-after snapshot for every catalog or profile field.
+
+## Database migrations and existing data
+
+Flyway migration files live in `backend/src/main/resources/db/migration`. `V1` builds the initial schema for a new database; `V2` adds fines and audit logs. For an existing nonempty installation with no Flyway history, `baseline-on-migrate` marks it as version 1, then applies `V2` without deleting or recreating existing tables. Before upgrading a real database:
+
+1. Take and verify a database backup.
+2. Check that the existing base tables match the entity schema used by this application.
+3. Start the new application with `DDL_AUTO=validate`; Flyway applies the fine/audit migration and Hibernate checks the resulting schema.
+4. If Flyway reports an unexpected baseline or schema mismatch, stop startup and review the migration history and backup before changing data.
+
+Production startup does not use Hibernate `update`. Local H2 development deliberately does.
+
+## Tests and build
+
+Run backend tests:
 
 ```powershell
 cd backend
 mvn test
 ```
 
-## Project layout
+Build the frontend:
 
-```text
-backend/       Spring Boot REST API, entities, security, services, tests
-frontend/      React + TypeScript application
-database/      Schema setup and optional sample SQL
-docker-compose.yml
-.env.example
+```powershell
+cd frontend
+corepack enable
+pnpm install --frozen-lockfile
+pnpm build
 ```
 
-## Screenshots
+Backend tests cover the existing borrowing and inventory rules plus fine calculation boundaries and grace periods. The frontend currently has no dedicated automated test script. MySQL-backed migration integration tests and end-to-end browser tests remain future work.
 
-Add screenshots here after running the application.
+## Deployment and security notes
 
-## Improvements for a production deployment
+Use unique production database credentials and a randomly generated JWT secret of at least 32 bytes. Restrict `CORS_ORIGIN` to the deployed frontend, use TLS at the deployment edge, and keep SMTP and database credentials in the platform's secret store. Docker includes database/API health checks and persistent storage. The auth throttle is per-process memory, so it resets on restart and does not coordinate multiple API replicas. Logout records an event and clears the browser token; a copied stateless JWT remains valid until its expiry. JWT storage in browser session storage means a successful script injection could access a token; continue to apply output encoding and input validation. This project has not had a formal penetration test or dependency vulnerability audit.
 
-Add email delivery and one-time password reset links, an audited librarian account provisioning flow, full transaction filters and pagination, PDF report generation, Flyway/Liquibase migrations, integration tests against MySQL, rate limiting, and a production secret manager. Current reminders cover due-soon and overdue notifications; scheduled job runs at 9:00 server local time. Password recovery and email delivery are not wired in this demo build.
+PDF reports, payment gateway integration, password reset email, book availability waitlists/alerts, durable distributed login throttling, and full before/after audit diffs are not implemented. SMTP credentials and an external production account were not available for live-delivery verification.
+
+## Screenshots and next steps
+
+No screenshots are included yet. Useful next development work is integration testing against MySQL, frontend component/workflow tests, report filtering and export improvements, distributed rate limiting, and end-to-end verification in a deployed TLS environment.
+
