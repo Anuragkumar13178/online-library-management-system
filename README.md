@@ -161,7 +161,7 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Backend tests cover fine calculation and settlement rules, borrowing and return rules, JWT filtering, API error mappings, and H2-backed concurrent borrowing/return workflows. The frontend currently has no dedicated automated test script. MySQL-backed migration integration tests and end-to-end browser tests remain future work. The code review and verification matrix is in [`CODE_REVIEW.md`](CODE_REVIEW.md).
+Backend tests cover fine calculation and settlement rules, BCrypt and JWT behavior, API error mappings, and H2-backed concurrent borrowing, returns, borrowing limits, duplicate assessments, and fine payments. The frontend currently has no dedicated automated test script. MySQL-backed migration integration tests and end-to-end browser tests remain future work. The code review and verification matrix is in [`CODE_REVIEW.md`](CODE_REVIEW.md).
 
 ## Deployment and security notes
 

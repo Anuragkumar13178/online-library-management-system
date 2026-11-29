@@ -35,7 +35,7 @@ Reviewed against the source in this repository on 2026-11-29. The project alread
 | Area | Evidence and result |
 |---|---|
 | Authentication and JWT | `JwtFilter` verifies signed claims, looks up the current account and role, rejects inactive accounts, and checks token version. Unit tests cover valid, invalid, inactive, and revoked tokens. |
-| Password hashing | Registration calls the configured BCrypt `PasswordEncoder`; login uses `matches`. Source reviewed. A dedicated password encoder behavior test is still absent. |
+| Password hashing | Registration calls the configured BCrypt `PasswordEncoder`; login uses `matches`. A unit test checks the configured encoder creates a BCrypt hash and verifies matching and nonmatching passwords. |
 | Role authorization | `@EnableMethodSecurity`, controller `@PreAuthorize` rules, and route rules are present; librarian APIs are restricted in source. There is not yet a full HTTP authorization integration test. |
 | Borrowing limit | H2-backed concurrent requests for one member and two books pass: only one succeeds at limit 1. |
 | Borrow transaction and inventory lock | H2-backed concurrent borrowing for the last copy passes: one loan is created and the available count reaches zero. This uses a real Spring transaction and JPA pessimistic locks. |
@@ -54,7 +54,7 @@ Reviewed against the source in this repository on 2026-11-29. The project alread
 
 - Run Flyway against a disposable MySQL 8.4 database, including an existing-schema baseline upgrade. The H2 concurrency tests are not substitutes for MySQL isolation and lock behavior.
 - Add HTTP-level tests for registration/login, member-versus-librarian authorization, notification preferences, audit access, and API validation.
-- Add scheduler tests with a controllable clock, and fine-payment concurrency and duplicate-assessment integration tests.
+- Add scheduler tests with a controllable clock and a controller-level test proving that return and fine assessment roll back together.
 - Add focused frontend tests for auth, borrowing/returns, fines, notifications, and permission-based navigation. Keep the current React/Vite architecture; a test stack can be added when these workflows are split into testable components.
 - Start the Compose stack and verify health checks, migrations, persistence across restart, and the Nginx proxy in an environment with Docker.
 - Perform a dependency vulnerability review and a security review of a deployed TLS configuration before describing the system as production-ready.
