@@ -18,6 +18,7 @@ public class User {
     private String phone;
     @Enumerated(EnumType.STRING) @Column(nullable=false) private Role role=Role.MEMBER;
     @Enumerated(EnumType.STRING) @Column(nullable=false) private AccountStatus accountStatus=AccountStatus.ACTIVE;
+    @Column(name="token_version", nullable=false) private int tokenVersion=0;
     private String profileImage;
     @Column(nullable=false,updatable=false) private Instant createdAt=Instant.now();
     @Column(nullable=false) private Instant updatedAt=Instant.now();
@@ -46,7 +47,10 @@ public class User {
     public void setRole(Role v){role=v;}
     public AccountStatus getAccountStatus(){return accountStatus;}
     public void setAccountStatus(AccountStatus v){accountStatus=v;}
+    public int getTokenVersion(){return tokenVersion;}
+    public void invalidateTokens(){tokenVersion++;}
     public String getProfileImage(){return profileImage;}
     public void setProfileImage(String v){profileImage=v;}
     public Instant getCreatedAt(){return createdAt;}
 }
+

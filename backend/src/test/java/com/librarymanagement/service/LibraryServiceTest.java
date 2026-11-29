@@ -7,10 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CountDownLatch;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -94,43 +91,55 @@ class LibraryServiceTest {
     }
 
     @Test
-    void concurrentBorrowingOfLastCopyAllowsOnlyOneWinner() throws Exception {
-        User first=new User(); first.setEmail("first@example.edu");
-        User second=new User(); second.setEmail("second@example.edu");
-
-        Book book=new Book(); book.setTitle("Concurrent Java"); book.initializeQuantity(1);
-
-        when(users.findByEmail("first@example.edu")).thenReturn(Optional.of(first));
-        when(users.findByEmail("second@example.edu")).thenReturn(Optional.of(second));
-        when(loans.countByMemberIdAndStatus(any(),eq(LoanStatus.BORROWED))).thenReturn(0L);
-        when(books.lockById(99L)).thenReturn(Optional.of(book));
+    void borrowSerializesLimitCheckWithDatabaseMemberLock() {
+        User member=new User(); member.setEmail("reader@example.edu");
+        org.springframework.test.util.ReflectionTestUtils.setField(member,"id",12L);
+        Book book=new Book(); book.setTitle("Algorithms"); book.initializeQuantity(1);
+        when(users.findByEmail("reader@example.edu")).thenReturn(Optional.of(member));
+        when(users.lockById(12L)).thenReturn(Optional.of(member));
+        when(loans.countByMemberIdAndStatus(12L,LoanStatus.BORROWED)).thenReturn(0L);
+        when(books.lockById(7L)).thenReturn(Optional.of(book));
         when(loans.save(any())).thenAnswer(i->i.getArgument(0));
 
-        CountDownLatch ready=new CountDownLatch(2);
-        CountDownLatch start=new CountDownLatch(1);
-        List<Boolean> success=new ArrayList<>();
-        List<Throwable> failures=new ArrayList<>();
+        service.borrow("reader@example.edu",7L);
 
-        Runnable task=( ) -> {
-            ready.countDown();
-            try {
-                start.await();
-                String email=Thread.currentThread().getName();
-                service.borrow(email,99L);
-                synchronized(success){success.add(true);}
-            } catch(Throwable t) {
-                synchronized(failures){failures.add(t);}
-            }
-        };
+        org.mockito.InOrder order=inOrder(users,loans,books);
+        order.verify(users).lockById(12L);
+        order.verify(loans).countByMemberIdAndStatus(12L,LoanStatus.BORROWED);
+        order.verify(books).lockById(7L);
+    }
 
-        Thread t1=new Thread(task,"first@example.edu");
-        Thread t2=new Thread(task,"second@example.edu");
-        t1.start(); t2.start();
-        ready.await(); start.countDown();
-        t1.join(); t2.join();
+    @Test
+    void returnLocksLoanAndBookBeforeRestoringCopy() {
+        User member=new User(); member.setEmail("reader@example.edu");
+        org.springframework.test.util.ReflectionTestUtils.setField(member,"id",12L);
+        Book book=new Book(); book.setTitle("Algorithms"); book.initializeQuantity(1); book.decrementAvailable();
+        Loan loan=new Loan(); loan.setMember(member); loan.setBook(book);
+        loan.setBorrowDate(java.time.LocalDate.now().minusDays(2)); loan.setDueDate(java.time.LocalDate.now().plusDays(12));
+        when(users.findByEmail("reader@example.edu")).thenReturn(Optional.of(member));
+        when(loans.lockById(41L)).thenReturn(Optional.of(loan));
+        when(books.lockById(any())).thenReturn(Optional.of(book));
+        when(loans.save(any())).thenAnswer(i->i.getArgument(0));
 
-        assertEquals(1,success.size());
-        assertEquals(1,failures.size());
-        assertEquals(0,book.getAvailableCopies());
+        service.returnLoan("reader@example.edu",41L);
+
+        assertEquals(LoanStatus.RETURNED,loan.getStatus());
+        assertEquals(1,book.getAvailableCopies());
+        verify(loans).lockById(41L);
+        verify(books).lockById(any());
+    }
+
+    @Test
+    void aLoanCannotBeReturnedTwice() {
+        User member=new User(); member.setEmail("reader@example.edu");
+        org.springframework.test.util.ReflectionTestUtils.setField(member,"id",12L);
+        Book book=new Book(); book.setTitle("Algorithms"); book.initializeQuantity(1);
+        Loan loan=new Loan(); loan.setMember(member); loan.setBook(book); loan.setStatus(LoanStatus.RETURNED);
+        when(users.findByEmail("reader@example.edu")).thenReturn(Optional.of(member));
+        when(loans.lockById(41L)).thenReturn(Optional.of(loan));
+
+        assertThrows(IllegalArgumentException.class,()->service.returnLoan("reader@example.edu",41L));
+        verify(books,never()).lockById(any());
     }
 }
+

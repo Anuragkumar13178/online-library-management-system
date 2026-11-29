@@ -122,7 +122,7 @@ Request DTOs use Bean Validation. Errors return a JSON message without a stack t
 
 ## Borrowing and fine rules
 
-Borrowing decrements available inventory inside a database transaction and locks the book row. Returns restore one available copy. A fine is assessed at `FINE_PER_DAY` for each calendar day after the due date plus `FINE_GRACE_DAYS`; returning on time creates no fine. Reading a fine list or the librarian dashboard refreshes current overdue assessments, and a unique loan link prevents a second fine record for the same loan. The fine balance is total assessed amount minus payments. Librarians can record partial payments until the balance reaches zero, or waive the remaining balance. Waivers and payments are audited.
+Borrowing serializes the member's borrowing-limit check and locks the book row before decrementing inventory. Returns lock the loan and book rows, and the return and fine assessment run in one transaction. A fine is assessed at `FINE_PER_DAY` for each calendar day after the due date plus `FINE_GRACE_DAYS`; returning on time creates no fine. Reading a fine list or the librarian dashboard refreshes current overdue assessments, and a unique loan link prevents a second fine record for the same loan. Fine updates lock their row so concurrent payments cannot spend the same balance twice. Librarians can record partial payments until the balance reaches zero, or waive the remaining balance. Waivers and payments are audited.
 
 ## Notifications and email
 
@@ -134,7 +134,7 @@ Librarians can view `/api/audit-logs` in the dashboard and filter by action or e
 
 ## Database migrations and existing data
 
-Flyway migration files live in `backend/src/main/resources/db/migration`. `V1` builds the initial schema for a new database; `V2` adds fines and audit logs. For an existing nonempty installation with no Flyway history, `baseline-on-migrate` marks it as version 1, then applies `V2` without deleting or recreating existing tables. Before upgrading a real database:
+Flyway migration files live in `backend/src/main/resources/db/migration`. `V1` builds the initial schema for a new database; `V2` adds fines and audit logs; `V3` adds a token version used to revoke signed-in sessions after logout or password change. For an existing nonempty installation with no Flyway history, `baseline-on-migrate` marks it as version 1, then applies `V2` and `V3` without deleting or recreating existing tables. Before upgrading a real database:
 
 1. Take and verify a database backup.
 2. Check that the existing base tables match the entity schema used by this application.
@@ -161,11 +161,11 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Backend tests cover the existing borrowing and inventory rules plus fine calculation boundaries and grace periods. The frontend currently has no dedicated automated test script. MySQL-backed migration integration tests and end-to-end browser tests remain future work.
+Backend tests cover fine calculation and settlement rules, borrowing and return rules, JWT filtering, API error mappings, and H2-backed concurrent borrowing/return workflows. The frontend currently has no dedicated automated test script. MySQL-backed migration integration tests and end-to-end browser tests remain future work. The code review and verification matrix is in [`CODE_REVIEW.md`](CODE_REVIEW.md).
 
 ## Deployment and security notes
 
-Use unique production database credentials and a randomly generated JWT secret of at least 32 bytes. Restrict `CORS_ORIGIN` to the deployed frontend, use TLS at the deployment edge, and keep SMTP and database credentials in the platform's secret store. Docker includes database/API health checks and persistent storage. The auth throttle is per-process memory, so it resets on restart and does not coordinate multiple API replicas. Logout records an event and clears the browser token; a copied stateless JWT remains valid until its expiry. JWT storage in browser session storage means a successful script injection could access a token; continue to apply output encoding and input validation. This project has not had a formal penetration test or dependency vulnerability audit.
+Use unique production database credentials and a randomly generated JWT secret of at least 32 bytes. Restrict `CORS_ORIGIN` to the deployed frontend, use TLS for external database and browser connections, and keep SMTP and database credentials in the platform's secret store. Docker includes database/API health checks and persistent storage. The auth throttle is per-process memory, so it resets on restart and does not coordinate multiple API replicas. Logout and password changes increment the user's token version and invalidate all of that user's active JWTs. JWT storage in browser session storage means a successful script injection could access a token; continue to apply output encoding and input validation. This project has not had a formal penetration test or dependency vulnerability audit.
 
 PDF reports, payment gateway integration, password reset email, book availability waitlists/alerts, durable distributed login throttling, and full before/after audit diffs are not implemented. SMTP credentials and an external production account were not available for live-delivery verification.
 

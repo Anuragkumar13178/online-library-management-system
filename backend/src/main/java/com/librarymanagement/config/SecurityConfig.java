@@ -35,6 +35,8 @@ public class SecurityConfig {
         return http
                 .csrf(c -> c.disable())
                 .cors(c -> {})
+                .httpBasic(c -> c.disable())
+                .formLogin(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/auth/**", "/actuator/health", "/review1/**").permitAll()

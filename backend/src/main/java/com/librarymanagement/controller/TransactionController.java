@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
@@ -39,6 +40,7 @@ public class TransactionController {
 
     @PutMapping("/{id}/return")
     @PreAuthorize("hasAnyRole('MEMBER','LIBRARIAN')")
+    @Transactional
     public Map<String, Object> returnBook(@PathVariable Long id, Authentication a, jakarta.servlet.http.HttpServletRequest req) {
         Loan loan=service.returnLoan(a.getName(), id);
         fines.assess(loan,loan.getReturnDate());

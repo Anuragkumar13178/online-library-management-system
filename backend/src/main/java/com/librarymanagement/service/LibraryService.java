@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.*;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Core application service for the campus library.
@@ -19,7 +18,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 public class LibraryService {
-    private static final ConcurrentHashMap<Long, Object> BOOK_LOCKS = new ConcurrentHashMap<>();
     private final UserRepository users;
     private final BookRepository books;
     private final LoanRepository loans;
@@ -90,6 +88,7 @@ public class LibraryService {
                 .orElseThrow(() -> new NoSuchElementException("Book not found."));
     }
 
+    @Transactional
     public Map<String, Object> createBookWithNotification(BookInput in) {
         Book created = createBook(in);
         // Keep new-arrival behavior real and database-backed.
@@ -113,8 +112,10 @@ public class LibraryService {
         return books.save(b);
     }
 
+    @Transactional
     public Book updateBook(Long id, BookInput in) {
-        Book b = book(id);
+        Book b = books.lockById(id)
+                .orElseThrow(() -> new NoSuchElementException("Book not found."));
         updateBookFields(b, in, false);
         return books.save(b);
     }
@@ -146,7 +147,9 @@ public class LibraryService {
      */
     @Transactional
     public Loan borrow(String email, Long bookId) {
-        User member = user(email);
+        User identified = user(email);
+        User member = identified.getId() == null ? identified : users.lockById(identified.getId())
+                .orElseThrow(() -> new NoSuchElementException("User not found."));
 
         if (member.getRole() != Role.MEMBER) {
             throw new IllegalArgumentException("Only members can borrow books.");
@@ -158,31 +161,28 @@ public class LibraryService {
             throw new IllegalArgumentException("Borrowing limit reached. Please return a book before borrowing another.");
         }
 
-        Book b;
-        synchronized (BOOK_LOCKS.computeIfAbsent(bookId, id -> new Object())) {
-            b = books.lockById(bookId)
-                    .orElseThrow(() -> new NoSuchElementException("Book not found."));
-            b.decrementAvailable();
+        Book b = books.lockById(bookId)
+                .orElseThrow(() -> new NoSuchElementException("Book not found."));
+        b.decrementAvailable();
 
-            Loan l = new Loan();
-            l.setMember(member);
-            l.setBook(b);
-            l.setBorrowDate(LocalDate.now());
-            l.setDueDate(LocalDate.now().plusDays(days));
-            Loan saved = loans.save(l);
+        Loan l = new Loan();
+        l.setMember(member);
+        l.setBook(b);
+        l.setBorrowDate(LocalDate.now());
+        l.setDueDate(LocalDate.now().plusDays(days));
+        Loan saved = loans.save(l);
 
-            NotificationPreference pref = preferences.findByMemberId(member.getId()).orElse(null);
-            if (pref == null || pref.isDueDateAlerts()) {
-                createNotification(
-                        member,
-                        "Book borrowed",
-                        "You borrowed \\\"" + b.getTitle() + "\\\". Due date: " + l.getDueDate() + ".",
-                        "DUE_DATE"
-                );
-            }
-
-            return saved;
+        NotificationPreference pref = preferences.findByMemberId(member.getId()).orElse(null);
+        if (pref == null || pref.isDueDateAlerts()) {
+            createNotification(
+                    member,
+                    "Book borrowed",
+                    "You borrowed \\\"" + b.getTitle() + "\\\". Due date: " + l.getDueDate() + ".",
+                    "DUE_DATE"
+            );
         }
+
+        return saved;
     }
 
     /**
@@ -193,11 +193,11 @@ public class LibraryService {
     public Loan returnLoan(String email, Long id) {
         User actor = user(email);
 
-        Loan loan = loans.findById(id)
+        Loan loan = loans.lockById(id)
                 .orElseThrow(() -> new NoSuchElementException("Transaction not found."));
 
         boolean librarian = actor.getRole() == Role.LIBRARIAN;
-        boolean owner = loan.getMember().getId().equals(actor.getId());
+        boolean owner = Objects.equals(loan.getMember().getId(), actor.getId());
 
         if (!librarian && !owner) {
             throw new AccessDeniedException("You can only return your own borrowed books.");
@@ -209,7 +209,9 @@ public class LibraryService {
 
         loan.setReturnDate(LocalDate.now());
         loan.setStatus(LoanStatus.RETURNED);
-        loan.getBook().incrementAvailable();
+        Book book = books.lockById(loan.getBook().getId())
+                .orElseThrow(() -> new NoSuchElementException("Book not found."));
+        book.incrementAvailable();
 
         return loans.save(loan);
     }

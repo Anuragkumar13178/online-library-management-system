@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @RestController @RequestMapping("/api/auth")
 public class AuthController {
     private static final int MAX_ATTEMPTS=10;
+    private static final int MAX_TRACKED_IPS=10_000;
     private static final Duration WINDOW=Duration.ofMinutes(15);
     private final LibraryService service;
     private final UserRepository users;
@@ -53,7 +54,13 @@ public class AuthController {
             }
             return new Attempt(1,now);
         });
-        if(attempts.size()>10000)attempts.entrySet().removeIf(e->e.getValue().since().plus(WINDOW).isBefore(now));
+        if(attempts.size()>MAX_TRACKED_IPS){
+            attempts.entrySet().removeIf(e->e.getValue().since().plus(WINDOW).isBefore(now));
+            if(attempts.size()>MAX_TRACKED_IPS){
+                attempts.entrySet().stream().min(java.util.Comparator.comparing(e->e.getValue().since()))
+                        .ifPresent(e->attempts.remove(e.getKey(),e.getValue()));
+            }
+        }
         if(limited.get())return ResponseEntity.status(429).body(Map.of("success",false,"message","Too many sign-in attempts. Please wait 15 minutes and try again."));
 
         User user=users.findByEmail(in.email().toLowerCase().trim())
@@ -65,11 +72,15 @@ public class AuthController {
         }
         attempts.remove(ip);
         audit.record(user.getEmail(),"LOGIN_SUCCEEDED","AUTHENTICATION",user.getId(),"Sign-in succeeded.",ip);
-        return ResponseEntity.ok(Map.of("success",true,"token",jwt.create(user.getEmail(),user.getRole().name()),"user",service.publicUser(user)));
+        return ResponseEntity.ok(Map.of("success",true,"token",jwt.create(user.getEmail(),user.getRole().name(),user.getTokenVersion()),"user",service.publicUser(user)));
     }
 
     @PostMapping("/logout") @PreAuthorize("isAuthenticated()")
+    @org.springframework.transaction.annotation.Transactional
     public Map<String,Object> logout(Authentication actor,jakarta.servlet.http.HttpServletRequest req){
+        User user=service.user(actor.getName());
+        user.invalidateTokens();
+        users.save(user);
         audit.record(actor.getName(),"LOGOUT","AUTHENTICATION",null,"Sign-out requested.",req.getRemoteAddr());
         return Map.of("success",true);
     }
