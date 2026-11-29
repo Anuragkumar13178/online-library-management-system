@@ -60,6 +60,22 @@ class JwtFilterTest {
     }
 
     @Test
+    void expiredTokenDoesNotCreateAuthentication() throws Exception {
+        UserRepository users = mock(UserRepository.class);
+        var jwt = new JwtService(secret, 100);
+        String token = jwt.create("reader@example.edu", "MEMBER", 0);
+        Thread.sleep(150);
+        var filter = new ExposedJwtFilter(jwt, users);
+        var request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer " + token);
+
+        filter.invoke(request, new MockHttpServletResponse(), (req, res) -> {});
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verifyNoInteractions(users);
+    }
+
+    @Test
     void inactiveAccountCannotAuthenticateWithPreviouslyIssuedToken() throws Exception {
         UserRepository users = mock(UserRepository.class);
         User user = new User();

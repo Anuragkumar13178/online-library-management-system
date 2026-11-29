@@ -2,6 +2,7 @@ package com.librarymanagement.service;
 
 import com.librarymanagement.dto.ApiDtos.*;
 import com.librarymanagement.entity.*;
+import com.librarymanagement.exception.DuplicateResourceException;
 import com.librarymanagement.repository.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
@@ -64,7 +65,7 @@ public class LibraryService {
     public User register(Register in) {
         String email = in.email().toLowerCase().trim();
         if (users.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email address is already registered.");
+            throw new DuplicateResourceException("Email address is already registered.");
         }
 
         User u = new User();

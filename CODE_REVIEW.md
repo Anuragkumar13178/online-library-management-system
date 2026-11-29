@@ -36,7 +36,7 @@ Reviewed against the source in this repository on 2026-11-29. The project alread
 |---|---|
 | Authentication and JWT | `JwtFilter` verifies signed claims, looks up the current account and role, rejects inactive accounts, and checks token version. Unit tests cover valid, invalid, inactive, and revoked tokens. |
 | Password hashing | Registration calls the configured BCrypt `PasswordEncoder`; login uses `matches`. A unit test checks the configured encoder creates a BCrypt hash and verifies matching and nonmatching passwords. |
-| Role authorization | `@EnableMethodSecurity`, controller `@PreAuthorize` rules, and route rules are present; librarian APIs are restricted in source. There is not yet a full HTTP authorization integration test. |
+| Role authorization | `@EnableMethodSecurity`, controller `@PreAuthorize` rules, and route rules are present. MockMvc checks cover member versus librarian access and member visibility in the frontend. |
 | Borrowing limit | H2-backed concurrent requests for one member and two books pass: only one succeeds at limit 1. |
 | Borrow transaction and inventory lock | H2-backed concurrent borrowing for the last copy passes: one loan is created and the available count reaches zero. This uses a real Spring transaction and JPA pessimistic locks. |
 | Return processing | H2-backed parallel returns pass: only one return succeeds and inventory increments once. Fine assessment shares the controller transaction. |
@@ -44,20 +44,28 @@ Reviewed against the source in this repository on 2026-11-29. The project alread
 | Payments, waivers, duplicate fines | Unit tests cover partial/full payment and waiver behavior. H2-backed tests assess the same loan twice and confirm one fine record, then race two payments and confirm the remaining balance is not overpaid. MySQL migration/isolation behavior still needs integration coverage. |
 | Reminders and preferences | Source confirms the scheduler checks due/overdue preferences and stable-message deduplication. No clock-controlled scheduler test exists yet. |
 | Audit | Audit writes and librarian-only, read-only audit queries are present. Audit storage failure behavior is the limitation described above. |
-| Migrations | `V1`–`V3` are present and the new `V3` migration is additive. A MySQL migration run was not available in this environment. |
+| Migrations | `V1`–`V3` are present and the new `V3` migration is additive. A MySQL 8.4 Testcontainers suite checks migration state and baseline upgrade; Docker was unavailable here, so those tests were skipped. |
 | HikariCP | Pool size, idle, timeout, lifetime, and validation settings are explicit in application properties and Compose. Values were reviewed but not load-tested. |
 | API validation/errors | DTO constraints and API exception mapping are reviewed; unit tests cover 404, 400, and 403 mappings. |
-| Docker | Compose, Dockerfiles, volume persistence, dependency health checks, and frontend proxy configuration were inspected. Docker is not installed here, so Compose could not be started or validated by the Docker CLI. |
-| Frontend | Production TypeScript/Vite build is the available check. There is no frontend test runner or browser workflow suite in the current project. |
+| Docker | Compose, Dockerfiles, volume persistence, dependency health checks, and frontend proxy configuration were inspected. Docker is not installed here, so Compose could not be started or validated by the Docker CLI. Build contexts exclude local dependencies and secrets; services restart after unexpected exits. |
+| Frontend | Production TypeScript/Vite build succeeds. Vitest/React Testing Library checks required sign-in fields, login errors, and role-specific navigation. Browser workflow tests are not present. |
 
 ## Remaining work and limits
 
 - Run Flyway against a disposable MySQL 8.4 database, including an existing-schema baseline upgrade. The H2 concurrency tests are not substitutes for MySQL isolation and lock behavior.
-- Add HTTP-level tests for registration/login, member-versus-librarian authorization, notification preferences, audit access, and API validation.
-- Add scheduler tests with a controllable clock and a controller-level test proving that return and fine assessment roll back together.
-- Add focused frontend tests for auth, borrowing/returns, fines, notifications, and permission-based navigation. Keep the current React/Vite architecture; a test stack can be added when these workflows are split into testable components.
-- Start the Compose stack and verify health checks, migrations, persistence across restart, and the Nginx proxy in an environment with Docker.
+- Extend HTTP tests to notification preferences, audit access, and transaction rollback behavior.
+- Add scheduler tests with a controllable clock and broader UI coverage for borrowing/returns, fines, and notifications.
+- Run the MySQL Testcontainers suite and Compose stack in a Docker-enabled environment to verify migrations, locking, health checks, persistence, and Nginx proxy behavior.
 - Perform a dependency vulnerability review and a security review of a deployed TLS configuration before describing the system as production-ready.
+
+## Reliability work in this update
+
+- Duplicate account registration now returns a conflict response rather than a generic client error.
+- Added MySQL 8.4 Testcontainers coverage for Flyway state/baseline upgrade, relational constraints, borrowing locks, double return, and fine/payment concurrency. These tests compiled but were skipped locally because Docker is unavailable.
+- Added MockMvc checks for authentication workflows, role checks, token invalidation, validation failures, and concurrency behavior; existing unit and H2 tests remain in place.
+- Added frontend tests and a GitHub Actions workflow for backend tests and frontend test/build checks.
+- Added Docker build-context exclusions, restart policies, configurable frontend CORS origin, and basic static-response security headers in Nginx.
+- This workspace runs Java 27 while the project targets Java 17. CI pins Java 17; local backend results should be repeated with Java 17 before release.
 
 ## Portfolio assessment
 

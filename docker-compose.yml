@@ -1,6 +1,7 @@
 services:
   mysql:
     image: mysql:8.4
+    restart: unless-stopped
     environment:
       MYSQL_DATABASE: library
       MYSQL_USER: library
@@ -15,6 +16,7 @@ services:
       retries: 20
   backend:
     build: ./backend
+    restart: unless-stopped
     environment:
       DB_URL: jdbc:mysql://mysql:3306/library?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       DB_USERNAME: library
@@ -38,7 +40,7 @@ services:
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-library@localhost}
-      CORS_ORIGIN: http://localhost:5173
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
       DEMO_LIBRARIAN_EMAIL: ${DEMO_LIBRARIAN_EMAIL:-admin@library.com}
       DEMO_LIBRARIAN_PASSWORD: ${DEMO_LIBRARIAN_PASSWORD:-}
       DEMO_MEMBER_PASSWORD: ${DEMO_MEMBER_PASSWORD:-}
@@ -53,6 +55,7 @@ services:
       start_period: 30s
   frontend:
     build: ./frontend
+    restart: unless-stopped
     depends_on:
       backend: { condition: service_healthy }
     ports: ["5173:80"]

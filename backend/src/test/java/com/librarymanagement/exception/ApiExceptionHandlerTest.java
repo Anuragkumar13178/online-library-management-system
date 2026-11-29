@@ -24,5 +24,11 @@ class ApiExceptionHandlerTest {
     void authorizationFailuresReturnForbidden() {
         assertEquals(HttpStatus.FORBIDDEN, handler.forbidden().getStatusCode());
     }
+
+    @Test
+    void duplicateResourcesReturnConflict() {
+        assertEquals(HttpStatus.CONFLICT, handler.conflict(new DuplicateResourceException("Email is already registered.")).getStatusCode());
+    }
+
 }
 

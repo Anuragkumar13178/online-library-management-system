@@ -1,0 +1,67 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import { api } from './api'
+
+vi.mock('./api', () => ({
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
+}))
+
+const mockedApi = vi.mocked(api)
+
+function renderApp(path = '/') {
+  return render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
+}
+
+describe('authentication and role navigation', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    mockedApi.get.mockImplementation((url) => Promise.resolve({
+      data: String(url).includes('/books') ? { content: [] }
+        : String(url).includes('/notifications') ? { items: [] } : [],
+    } as never))
+    mockedApi.post.mockReset()
+  })
+
+  it('sends signed-out users to the login form and enforces required fields', async () => {
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Your library, in one place.' })).toBeInTheDocument()
+    const submit = screen.getByRole('button', { name: /sign in/i })
+    await userEvent.click(submit)
+    expect(mockedApi.post).not.toHaveBeenCalled()
+  })
+
+  it('shows login errors and allows a member login', async () => {
+    mockedApi.post.mockRejectedValueOnce({ response: { data: { message: 'Invalid credentials' } } })
+    renderApp('/login')
+    await userEvent.type(screen.getByLabelText('Email address'), 'member@example.test')
+    await userEvent.type(screen.getByLabelText('Password'), 'invalid-password')
+    await userEvent.click(screen.getByRole('button', { name: /sign in/i }))
+    expect(await screen.findByText('Invalid credentials')).toBeInTheDocument()
+
+    mockedApi.post.mockResolvedValueOnce({ data: {
+      user: { id: 1, name: 'Test Member', email: 'member@example.test', role: 'MEMBER', accountStatus: 'ACTIVE' },
+      token: 'test-member-token',
+    } } as never)
+    await userEvent.click(screen.getByRole('button', { name: /sign in/i }))
+    expect(await screen.findByRole('link', { name: 'Explore books' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Members' })).not.toBeInTheDocument()
+    await waitFor(() => expect(sessionStorage.getItem('library-token')).toBe('test-member-token'))
+  })
+
+  it('shows librarian-only navigation after librarian login', async () => {
+    mockedApi.post.mockResolvedValueOnce({ data: {
+      user: { id: 2, name: 'Test Librarian', email: 'librarian@example.test', role: 'LIBRARIAN', accountStatus: 'ACTIVE' },
+      token: 'test-librarian-token',
+    } } as never)
+    renderApp('/login')
+    await userEvent.type(screen.getByLabelText('Email address'), 'librarian@example.test')
+    await userEvent.type(screen.getByLabelText('Password'), 'valid-test-password')
+    await userEvent.click(screen.getByRole('button', { name: /sign in/i }))
+    expect(await screen.findByRole('link', { name: 'Members' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Audit log' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Preferences' })).not.toBeInTheDocument()
+  })
+})

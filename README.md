@@ -161,7 +161,9 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Backend tests cover fine calculation and settlement rules, BCrypt and JWT behavior, API error mappings, and H2-backed concurrent borrowing, returns, borrowing limits, duplicate assessments, and fine payments. The frontend currently has no dedicated automated test script. MySQL-backed migration integration tests and end-to-end browser tests remain future work. The code review and verification matrix is in [`CODE_REVIEW.md`](CODE_REVIEW.md).
+The frontend has focused Vitest/React Testing Library checks for required sign-in fields, login failures, and member/librarian navigation. Run them with `pnpm test`. Backend tests also include HTTP registration/login, role access, token revocation, and API validation checks. `MySqlIntegrationTest` uses MySQL 8.4 Testcontainers to cover Flyway and database constraints/locking; it is skipped when Docker is unavailable. GitHub Actions runs the backend Maven suite and frontend tests/build on pushes and pull requests. Browser-based end-to-end tests have not been added yet.
+
+The code review and verification matrix is in [`CODE_REVIEW.md`](CODE_REVIEW.md).
 
 ## Deployment and security notes
 
@@ -169,7 +171,15 @@ Use unique production database credentials and a randomly generated JWT secret o
 
 PDF reports, payment gateway integration, password reset email, book availability waitlists/alerts, durable distributed login throttling, and full before/after audit diffs are not implemented. SMTP credentials and an external production account were not available for live-delivery verification.
 
-## Screenshots and next steps
+## Screenshots
 
-No screenshots are included yet. Useful next development work is integration testing against MySQL, frontend component/workflow tests, report filtering and export improvements, distributed rate limiting, and end-to-end verification in a deployed TLS environment.
+No screenshots are included yet. Add current application screenshots here after running the app locally.
+
+## Known limitations
+
+- MySQL/Testcontainers tests require Docker and could not be run in this workspace; they skip when Docker is absent.
+- Docker Compose images, health checks, volume persistence, and Nginx behavior were reviewed but not executed here.
+- There are no browser-driven end-to-end tests, and UI tests currently focus on authentication and role-based navigation.
+- The in-memory authentication throttle does not coordinate across multiple backend instances. JWTs in `sessionStorage` remain readable by injected scripts.
+- No formal penetration test or dependency vulnerability audit has been performed. See [`CODE_REVIEW.md`](CODE_REVIEW.md) for the source review and verification limits.
 
