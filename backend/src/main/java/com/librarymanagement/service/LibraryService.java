@@ -270,11 +270,14 @@ public class LibraryService {
     public Map<String, Object> dashboard() {
         return Map.of(
                 "totalBooks", books.count(),
-                "availableCopies", books.findAll().stream().mapToLong(Book::getAvailableCopies).sum(),
-                "totalMembers", users.findByRole(Role.MEMBER).size(),
+                "availableCopies", books.sumAvailableCopies(),
+                "totalMembers", users.countByRole(Role.MEMBER),
                 "borrowedBooks", loans.countByStatus(LoanStatus.BORROWED),
                 "totalTransactions", loans.count(),
                 "overdueBooks", loans.countOverdue(LocalDate.now())
         );
     }
+
+    public long activeMembers() { return users.countByRoleAndAccountStatus(Role.MEMBER, AccountStatus.ACTIVE); }
 }
+

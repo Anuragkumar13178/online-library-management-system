@@ -4,12 +4,12 @@ services:
     environment:
       MYSQL_DATABASE: library
       MYSQL_USER: library
-      MYSQL_PASSWORD: ${DB_PASSWORD:-library}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-change-me}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
     volumes:
       - library-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD:-local-root-change-me}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -18,8 +18,26 @@ services:
     environment:
       DB_URL: jdbc:mysql://mysql:3306/library?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       DB_USERNAME: library
-      DB_PASSWORD: ${DB_PASSWORD:-library}
-      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-this-to-a-long-random-value-123456789}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JAVA_TOOL_OPTIONS: -Duser.timezone=${REMINDER_TIMEZONE:-Asia/Kolkata}
+      DDL_AUTO: validate
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-2}
+      DB_POOL_CONNECTION_TIMEOUT_MS: ${DB_POOL_CONNECTION_TIMEOUT_MS:-30000}
+      DB_POOL_IDLE_TIMEOUT_MS: ${DB_POOL_IDLE_TIMEOUT_MS:-600000}
+      DB_POOL_MAX_LIFETIME_MS: ${DB_POOL_MAX_LIFETIME_MS:-1800000}
+      DB_POOL_VALIDATION_TIMEOUT_MS: ${DB_POOL_VALIDATION_TIMEOUT_MS:-5000}
+      FINE_PER_DAY: ${FINE_PER_DAY:-1.00}
+      FINE_GRACE_DAYS: ${FINE_GRACE_DAYS:-0}
+      REMINDER_CRON: ${REMINDER_CRON:-0 0 9 * * *}
+      REMINDER_TIMEZONE: ${REMINDER_TIMEZONE:-Asia/Kolkata}
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-library@localhost}
       CORS_ORIGIN: http://localhost:5173
       DEMO_LIBRARIAN_EMAIL: ${DEMO_LIBRARIAN_EMAIL:-admin@library.com}
       DEMO_LIBRARIAN_PASSWORD: ${DEMO_LIBRARIAN_PASSWORD:-}
@@ -27,9 +45,17 @@ services:
     depends_on:
       mysql: { condition: service_healthy }
     ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
   frontend:
     build: ./frontend
-    depends_on: [backend]
+    depends_on:
+      backend: { condition: service_healthy }
     ports: ["5173:80"]
 volumes:
   library-data:
+
