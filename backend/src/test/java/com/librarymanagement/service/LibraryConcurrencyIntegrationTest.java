@@ -11,12 +11,12 @@ import com.librarymanagement.repository.LibraryNotificationRepository;
 import com.librarymanagement.repository.LoanRepository;
 import com.librarymanagement.repository.NotificationPreferenceRepository;
 import com.librarymanagement.repository.UserRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -52,7 +52,7 @@ class LibraryConcurrencyIntegrationTest {
     @Autowired NotificationPreferenceRepository preferences;
     @Autowired LibraryNotificationRepository notifications;
     @Autowired MockMvc mvc;
-    @Autowired ObjectMapper json;
+    @Autowired JsonMapper json;
     @Autowired PasswordEncoder passwordEncoder;
 
     @BeforeEach

@@ -1,93 +1,82 @@
 # Code review and verification
 
-Reviewed against the latest fetched `main` and this branch on 2026-12-02. The project already has a useful full-stack structure and working feature areas, so this review focused on correctness, security boundaries, concurrency, and evidence for the claims in the README.
+Reviewed on 2026-12-02 against the latest fetched `origin/main` and the complete `testing-reliability-improvements` branch diff, including the current working changes. The remediation preserves the Java 17 target and existing JWT, BCrypt, Spring Security, JPA, Flyway, MySQL, and HTTP API behavior covered by the runnable tests.
 
-## Priority findings
+## Verification results
 
-### Critical
+| Check | Result | Evidence / limit |
+|---|---|---|
+| Java 17 and backend | **PASS** | Temurin OpenJDK 17.0.21.1; `mvn --batch-mode clean verify`; 38 tests, 0 failures/errors, WAR packaged. The Java release target remains 17. |
+| JWT and authorization | **PASS** | `JwtFilterTest` (5) and HTTP workflow/role/token revocation cases in `LibraryConcurrencyIntegrationTest` passed. |
+| Borrow/return concurrency | **PASS, H2** | H2-backed parallel borrowing-limit, last-copy locking, and return tests passed. This does not substitute for MySQL locking/isolation verification. |
+| Fine and payment transactions | **PASS, unit/H2** | Fine rules and repeated assessment/concurrent payment tests passed. MySQL transaction behavior was not exercised. |
+| MySQL Testcontainers and Flyway V1–V3 | **NOT RUN** | All six `MySqlIntegrationTest` cases were skipped because no Docker executable/engine is available. Migration, MySQL locking, return, and fine transaction behavior against MySQL is unverified. |
+| Docker Compose, images, full application health and frontend path | **NOT RUN** | Docker CLI is not installed. No compose validation, image build, startup, health check, browser-through-frontend check, or container cleanup could be performed. |
+| Frontend tests and production build | **PASS** | `pnpm test`: 5 passed. `pnpm build`: TypeScript and Vite production build succeeded. |
+| Frontend dependency audit | **PASS** | `pnpm audit --audit-level=low`: “No known vulnerabilities found”. |
+| Maven dependency audit | **PASS** | OSV Scanner 2.7.1 final run against backend POM returned exit code 0 and JSON `results: []`. The before scan had 23 affected package versions and 99 distinct advisory records (13 critical, 35 high, 37 medium, 13 low, 1 unknown). |
+| GitHub Actions | **PARTIAL / NOT RUN** | `quality-checks.yml` was inspected; equivalent Java 17 Maven and pnpm checks passed locally, but no GitHub-hosted run was triggered. `deploy-frontend.yml` is unchanged. |
+| Diff hygiene | **PASS** | Deployment workflow unchanged; no diff whitespace errors. No push or merge was performed. |
 
-- **Critical dependency advisories are present.** The OSV scan reported 13 critical advisory records across vulnerable Maven package versions. Representative packages and the required remediation planning are listed under the dependency scan findings below. No critical application-source issue was confirmed during the source review.
+## Dependency remediation
 
-### High
+The complete before-remediation tree and all advisory records are preserved in [`DEPENDENCY_SECURITY_BASELINE.md`](DEPENDENCY_SECURITY_BASELINE.md). The original graph had 23 vulnerable versions, of which 21 package names were managed by the Spring Boot BOM; Commons Compress was an unmanaged test-scope dependency. The 99 records represented 99 unique OSV IDs/CVE aliases, not duplicate records. The final scan reports zero affected packages/advisories and therefore zero current critical, high, or medium findings in the scanned Maven graph. OSV does not establish exploitability or code-path reachability for each historical advisory; after remediation there are no matched packages for those advisories. Test-scope components are not packaged for application runtime.
 
-- **Parallel borrowing could exceed a member's limit.** The service counted active loans before locking any member-specific row. Parallel requests for different books could both pass the count. Borrowing now locks the member row before checking the limit.
-- **Parallel returns could restore inventory twice.** A return previously loaded and changed a loan without a database lock. Returns now lock the loan and book rows. The controller wraps the return and fine assessment in one transaction, so a failed fine write does not leave a returned loan without its required fine assessment.
-- **Concurrent fine updates could use the same balance.** Payment and waiver operations now lock the fine row before applying changes.
-- **Logout and password change did not revoke signed JWTs.** JWTs now carry a token version checked against the user's current database value. Logout and password change increment that version. Migration `V3` adds the column without changing existing rows' values.
-- **Catalog quantity edits could race with borrowing.** Catalog updates now lock the book row before validating and saving inventory changes.
-- **Backend dependency security needs remediation.** OSV Scanner 2.7.1 found known advisories in resolved Maven packages. Highest results included CVSS 9.8 in `spring-webmvc` 6.1.14 and `tomcat-embed-core` 10.1.31, CVSS 9.1 in `spring-security-web` 6.3.4, and CVSS 8.7 in Jackson Core 2.17.2. See the scan summary below. No dependency upgrades were applied because the current Spring Boot 3.3.5 baseline needs a reviewed migration to an actively maintained line; individual overrides would be difficult to validate safely. As of this review, Spring lists Boot 4.0 and 4.1 as actively maintained. A Boot 4 migration needs its own compatibility review and full integration verification.
+The branch changes the Spring Boot parent from 3.3.5 to 4.1.3, with the related aligned Spring Framework, Security, Spring Data, Hibernate, Tomcat, Jackson, logging, and Flyway versions supplied by Boot dependency management. Representative resolved changes (baseline → final dependency tree):
 
-### Medium
+| Dependency | Before | After |
+|---|---:|---:|
+| Spring Boot | 3.3.5 | 4.1.3 |
+| Spring Framework MVC | 6.1.14 | 7.0.11 |
+| Spring Security Web | 6.3.4 | 7.1.3 |
+| Spring Data Commons | 3.3.5 | 4.1.3 |
+| Hibernate ORM | 6.5.3.Final | 7.4.15.Final |
+| Tomcat Embed Core | 10.1.31 | 11.0.27 |
+| Jackson 2 Databind / Core (JJWT runtime) | 2.17.2 | 2.21.8 |
+| Jackson 3 Databind / Core (Boot MVC JSON) | — | 3.1.8 |
+| Logback Core | 1.5.11 | 1.5.38 |
+| Micrometer Core | 1.13.6 | 1.17.3 |
+| Log4j API | 2.23.1 | 2.25.5 |
+| Flyway Core | 10.20.1 | 12.4.0 |
+| Commons Compress (test scope) | 1.24.0 | 1.28.0 |
+| AssertJ / XMLUnit / json-smart (test scope) | 3.25.3 / 2.9.1 / 2.5.1 | 3.27.7 / 2.11.0 / 2.6.1 |
 
-- **The sign-in throttle map had no firm size cap.** Expired entries are pruned and the oldest entry is evicted when the per-process map reaches its cap. The throttle is still local to each application process, so it does not provide coordinated limits across replicas.
-- **Some malformed requests and role failures could fall through to generic error handling.** Explicit 400 and 403 responses now cover malformed request values, constraint violations, and access denial. HTTP Basic and form login are disabled; the API accepts bearer JWT authentication.
-- **Overdue reminder work loaded the entire loan history.** The scheduled job now queries only open loans that are overdue or due within the reminder window.
-- **The overdue report could say “all on time” after a failed request.** The page now displays loading and error states separately from the genuine empty state.
-- **Some field lengths were only checked by the database.** Request DTOs now reject oversized names, email addresses, phone values, book fields, image URLs, and descriptions before persistence.
+Exact original resolved versions and all advisory-to-package/version/fixed-version mappings are in the baseline report. Boot 4 dependency alignment was preferred over independent overrides. Its starter split required `starter-webmvc`, explicit Jackson/Flyway starters and split test starters. Source compatibility fixes replace nullable `Specification.where(null)` with a true no-op predicate and update the moved MockMvc annotation package. The HTTP concurrency tests now use the Boot-configured Jackson 3 mapper. The observed API JSON date values remain ISO-8601 strings in the passing HTTP test.
 
-### Low
+## Spring Boot / Java compatibility decision
 
-- `AuditService` catches database errors and logs a warning rather than failing the business request. This keeps normal library actions available during audit storage problems, but means the audit log is not a tamper-proof or guaranteed-complete compliance record. Audit records also do not contain full before-and-after field snapshots.
-- The web client stores JWTs in `sessionStorage`. A successful script injection could read the active token; output handling and dependency maintenance remain important.
-- Several dashboard sections still need more complete automated loading/error-state coverage.
+The official Spring support wiki lists 4.0 and 4.1 as actively maintained; Boot 4.1's system requirements list Java 17 as the minimum. The team therefore did not hold the project on an unsupported Boot 3 line or override a hand-picked set of versions. Boot 4 migration documentation calls out starter/module changes and the Jackson 3 default; these were applied and exercised by the local backend suite. See [support status](https://github.com/spring-projects/spring-boot/wiki), [Boot 4.1 system requirements](https://docs.spring.io/spring-boot/4.1/system-requirements.html), and [Boot 4 migration guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide).
 
-## Verification matrix
+This is a framework major-version migration and can affect integrations not covered by unit/H2 tests. The MySQL/Testcontainers tests and complete containerized application remain required before claiming full merge readiness. No Spring Boot 4.x incompatibility with Java 17 was observed in compile, tests, or packaging.
 
-| Area | Evidence and result |
-|---|---|
-| Java compatibility | **PASS** — `mvn --batch-mode verify` completed on Temurin OpenJDK 17.0.21.1; the project target remains Java 17. 38 tests ran, with 0 failures and 6 skipped. |
-| Authentication and JWT | `JwtFilter` verifies signed claims, looks up the current account and role, rejects inactive accounts, and checks token version. Unit tests cover valid, invalid, inactive, and revoked tokens. |
-| Password hashing | Registration calls the configured BCrypt `PasswordEncoder`; login uses `matches`. A unit test checks the configured encoder creates a BCrypt hash and verifies matching and nonmatching passwords. |
-| Role authorization | `@EnableMethodSecurity`, controller `@PreAuthorize` rules, and route rules are present. MockMvc checks cover member versus librarian access and member visibility in the frontend. |
-| Borrowing limit | H2-backed concurrent requests for one member and two books pass: only one succeeds at limit 1. |
-| Borrow transaction and inventory lock | H2-backed concurrent borrowing for the last copy passes: one loan is created and the available count reaches zero. This uses a real Spring transaction and JPA pessimistic locks. |
-| Return processing | H2-backed parallel returns pass: only one return succeeds and inventory increments once. Fine assessment shares the controller transaction. |
-| Fine calculation and grace period | Unit tests cover due-date boundaries and configured grace days. |
-| Payments, waivers, duplicate fines | Unit tests cover partial/full payment and waiver behavior. H2-backed tests assess the same loan twice and confirm one fine record, then race two payments and confirm the remaining balance is not overpaid. MySQL migration/isolation behavior still needs integration coverage. |
-| Reminders and preferences | Source confirms the scheduler checks due/overdue preferences and stable-message deduplication. No clock-controlled scheduler test exists yet. |
-| Audit | Audit writes and librarian-only, read-only audit queries are present. Audit storage failure behavior is the limitation described above. |
-| Migrations | **NOT RUN against MySQL** — `V1`–`V3` are present and the additive baseline-upgrade tests exist, but all six MySQL 8.4 Testcontainers tests were skipped because Docker was unavailable. |
-| HikariCP | Pool size, idle, timeout, lifetime, and validation settings are explicit in application properties and Compose. Values were reviewed but not load-tested. |
-| API validation/errors | DTO constraints and API exception mapping are reviewed; unit tests cover 404, 400, and 403 mappings. |
-| Docker | **NOT RUN** — the Docker CLI/engine is unavailable, so Compose config validation, image builds, service health, and the browser-to-API path were not exercised. The Compose and Docker files were inspected. |
-| Frontend | **PASS** — local `pnpm test`: 5 tests passed; `pnpm build` completed. `pnpm audit` found no known vulnerabilities across production and development dependencies on 2026-12-02. Browser workflow tests are not present. |
-| Maven dependency scan | **FAIL / FINDINGS** — OSV Scanner 2.7.1 completed the Maven manifest/transitive scan and reported 23 affected package versions with 99 advisory records: 13 critical, 35 high, 37 medium, 13 low, and 1 unknown. Counts are advisory records and include multiple advisories for the same package. OWASP Dependency-Check 13.0.0 did not produce a report: its NVD update failed because no NVD API key was configured. |
-| CI workflow | **REVIEWED, NOT RUN on GitHub** — `quality-checks.yml` pins Java 17, caches Maven/pnpm, runs `mvn verify`, `pnpm test`, and `pnpm build`. The local equivalents passed where runnable; GitHub-hosted Actions were not triggered. The existing `deploy-frontend.yml` has no branch diff and remains unchanged. |
-| Full branch diff | **PASS** — latest `origin/main` was fetched; `git diff --check origin/main...HEAD` passed. The deployment workflow is unchanged. |
+## Other code review notes
 
-### Maven dependency scan highlights
+- Borrowing locks the member before checking the borrowing limit and locks inventory while reserving a copy. Return processing locks loan/book state and keeps fine assessment within the transaction. H2 concurrency tests passed.
+- Fine assessment is idempotent for the tested repeated call; concurrent payment tests prevent overpayment. MySQL behavior remains unverified.
+- JWT validation checks signature/current user state/token version; logout and password changes revoke prior tokens. BCrypt is configured by Spring Security and its unit test passed.
+- Audit persistence intentionally catches write failures and logs a warning, so audit history is not guaranteed or tamper-proof. It has no complete before/after snapshots.
+- Authentication throttling is per-process memory and does not coordinate across replicas. Browser JWTs are stored in `sessionStorage`, so successful script injection can read them. These are residual application risks independent of this dependency scan.
+- No API endpoint or business feature was intentionally changed. MySQL schema migrations were not edited by this remediation.
 
-The OSV output contained multiple advisories per library. Representative highest findings and the fixed versions named by those advisories:
+## Exact verification commands
 
-| Resolved package | Current version | Highest reported CVSS | Example advisory and remediation |
-|---|---:|---:|---|
-| `org.apache.tomcat.embed:tomcat-embed-core` | 10.1.31 | 9.8 | CVE-2026-65905; advisory lists 10.1.58 as fixed. Other Tomcat advisories in the same scan list later fixes, up to 10.1.58. |
-| `org.springframework:spring-webmvc` | 6.1.14 | 9.8 | CVE-2026-47884; the advisory lists Spring Framework 7.0.9 as fixed. |
-| `org.springframework.security:spring-security-web` | 6.3.4 | 9.1 | CVE-2026-22732; the advisory lists 6.5.9 / 7.0.4 as fixed. |
-| `com.fasterxml.jackson.core:jackson-core` | 2.17.2 | 8.7 | CVE-2026-68494; the advisory lists 2.18.8, 2.21.4, and 3.1.4 as fixed. |
-| `org.springframework.boot:spring-boot-starter-actuator` | 3.3.5 | 8.2 | CVE-2026-22733; the advisory lists Spring Boot 3.5.12 / 4.0.4 as fixed. |
-| `com.fasterxml.jackson.core:jackson-databind` | 2.17.2 | 8.1 | CVE-2026-54512 / CVE-2026-54513; the advisories list Jackson 2.18.8 or newer compatible lines as fixed. |
+```powershell
+# With JAVA_HOME set to Temurin 17.0.21.1
+cd backend
+mvn --batch-mode clean verify
+mvn --batch-mode dependency:tree -Dverbose -DoutputFile=target/dependency-tree-post.txt
 
-These remediation versions come from the scan's individual advisories and are not blanket upgrade instructions. Spring Boot manages several of these transitive versions together. Follow the official [Spring Boot support status](https://github.com/spring-projects/spring-boot/wiki) and [4.0 migration guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide) when planning a supported-line migration. The scan result is a dependency signal, not proof that every advisory is exploitable in this app; review the affected code paths and applicability before remediation.
+cd ..\frontend
+pnpm test
+pnpm build
+pnpm audit --audit-level=low
 
-## Remaining work and limits
+cd ..
+osv-scanner scan source backend --format json --output-file <temporary-json-file>
+```
 
-- Run Docker/Testcontainers on a Docker-enabled runner and execute all six MySQL tests, including clean and existing-schema Flyway migration, locking, returns, and fine transactions.
-- Extend HTTP tests to notification preferences, audit access, and transaction rollback behavior.
-- Add scheduler tests with a controllable clock and broader UI coverage for fines, notifications, and dashboard loading/error/empty states.
-- Complete a supported Spring Boot migration to address the OSV findings, then rerun Java 17 tests, MySQL integration tests, Docker Compose, frontend audit, and CI before merge. Obtain an NVD API key if an OWASP Dependency-Check report is required. Review deployed TLS before describing the system as production-ready.
+Docker/Compose commands were not run because `docker` is not installed. `quality-checks.yml` runs `mvn --batch-mode verify`, `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm build` on push/PR. It pins Java 17 and has not been edited in this remediation; deploy workflow has no branch diff.
 
-## Reliability work in this update
+## Merge-readiness decision
 
-- Duplicate account registration now returns a conflict response rather than a generic client error.
-- Added MySQL 8.4 Testcontainers coverage for Flyway state/baseline upgrade, relational constraints, borrowing locks, double return, and fine/payment concurrency. These tests compiled but were skipped locally because Docker is unavailable.
-- Added MockMvc checks for authentication workflows, role checks, token invalidation, validation failures, and concurrency behavior; existing unit and H2 tests remain in place.
-- Added Vitest/React Testing Library tests for sign-in fields, login errors, role navigation, catalog search/borrowing, and returning a loan. A separate GitHub Actions workflow runs backend tests and frontend test/build checks.
-- Added Docker build-context exclusions, restart policies, configurable frontend CORS origin, and basic static-response security headers in Nginx.
-- Final verification on 2026-12-02: Java 17 `mvn --batch-mode verify` passed (38 tests, 0 failures, 6 MySQL tests skipped); the WAR was packaged. `pnpm test` passed all 5 tests, `pnpm build` passed, and `pnpm audit` reported no known frontend vulnerabilities.
-- Docker/Compose and MySQL integration checks were not run because Docker is unavailable. OSV Maven scan completed with 99 advisory records across 23 affected packages; OWASP Dependency-Check failed before analysis because the NVD API key was missing. The critical/high dependency findings mean this branch is not ready to merge until the dependency baseline is migrated and verified.
-
-## Portfolio assessment
-
-The project shows a strong student portfolio range: a typed React client, a Spring Security API, relational modeling, migrations, role-based workflows, and a concrete concurrency test. The most valuable next portfolio step is a reproducible MySQL-backed CI workflow plus screenshots and a short architecture walkthrough. Describe the deployment as a Docker Compose setup that has been reviewed; do not describe it as production-verified until the missing MySQL and Docker checks have been completed.
-
+**NOT READY for a pull request yet.** Java 17, backend (non-Docker), frontend, and dependency scan checks pass. Required Docker Compose/full-app verification and six MySQL integration tests were not run in this environment, and GitHub Actions was not triggered. Run those checks in a Docker-enabled runner and inspect their results before opening a PR. No claims of MySQL/Flyway or container health verification are made.

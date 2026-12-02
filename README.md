@@ -16,7 +16,7 @@ A campus library web app with member and librarian workspaces. The React interfa
 ## Architecture and technologies
 
 - Frontend: React 18, TypeScript, Vite, React Router, Axios, Tailwind CSS, Recharts, and Lucide.
-- Backend: Java 17, Spring Boot 3, Spring MVC, Spring Data JPA/Hibernate, Spring Security, Bean Validation, and JWT.
+- Backend: Java 17, Spring Boot 4.1.3, Spring MVC, Spring Data JPA/Hibernate, Spring Security, Bean Validation, and JWT.
 - Database: MySQL 8.4. HikariCP is Spring Boot's default connection pool.
 - Deployment: Docker Compose with MySQL, the API, and an Nginx-hosted frontend.
 
@@ -167,19 +167,19 @@ The frontend has Vitest/React Testing Library checks for required sign-in fields
 
 | Check | Result |
 |---|---|
-| Java 17 backend `mvn --batch-mode verify` | **PASS** — 38 tests, no failures; six MySQL tests skipped because Docker is unavailable; WAR packaged. |
+| Java 17 backend `mvn --batch-mode clean verify` | **PASS** — 38 tests, no failures; six MySQL tests skipped because Docker is unavailable; WAR packaged. |
 | MySQL migrations and Testcontainers | **NOT RUN** — Docker is unavailable, so Flyway V1–V3 were not executed against MySQL in this verification. |
 | Docker Compose validation, image builds, and full-stack health checks | **NOT RUN** — Docker is unavailable. |
 | Frontend `pnpm test` and `pnpm build` | **PASS** — 5 UI tests passed and the production build completed. |
 | Frontend `pnpm audit` | **PASS** — no known vulnerabilities reported. |
-| Maven dependency security scan | **FAIL / FINDINGS** — OSV Scanner completed and reported vulnerable Maven packages; see [`CODE_REVIEW.md`](CODE_REVIEW.md). OWASP Dependency-Check could not update its NVD data because no NVD API key was configured and returned no report. |
+| Maven dependency security scan | **PASS** — OSV Scanner 2.7.1 final scan returned zero findings. Baseline was 23 affected package versions and 99 advisory records; details are in [`DEPENDENCY_SECURITY_BASELINE.md`](DEPENDENCY_SECURITY_BASELINE.md) and [`CODE_REVIEW.md`](CODE_REVIEW.md). |
 | GitHub Actions | **NOT RUN** — the workflow was inspected, and its commands were run locally where possible; no GitHub-hosted run was triggered. |
 
 The code review and verification matrix is in [`CODE_REVIEW.md`](CODE_REVIEW.md).
 
 ## Deployment and security notes
 
-Use unique production database credentials and a randomly generated JWT secret of at least 32 bytes. Restrict `CORS_ORIGIN` to the deployed frontend, use TLS for external database and browser connections, and keep SMTP and database credentials in the platform's secret store. Docker includes database/API health checks and persistent storage. The auth throttle is per-process memory, so it resets on restart and does not coordinate multiple API replicas. Logout and password changes increment the user's token version and invalidate all of that user's active JWTs. JWT storage in browser session storage means a successful script injection could access a token; continue to apply output encoding and input validation. `pnpm audit` reported no known frontend vulnerabilities on 2026-12-02. OSV Scanner reported backend Maven dependency advisories, including critical and high severity results. A dependency upgrade requires a separate compatibility change; no dependency versions were changed during this verification. No formal penetration test has been done.
+Use unique production database credentials and a randomly generated JWT secret of at least 32 bytes. Restrict `CORS_ORIGIN` to the deployed frontend, use TLS for external database and browser connections, and keep SMTP and database credentials in the platform's secret store. Docker includes database/API health checks and persistent storage. The auth throttle is per-process memory, so it resets on restart and does not coordinate multiple API replicas. Logout and password changes increment the user's token version and invalidate all of that user's active JWTs. JWT storage in browser session storage means a successful script injection could access a token; continue to apply output encoding and input validation. `pnpm audit` reported no known frontend vulnerabilities and the final OSV Maven scan reported zero known dependency advisories on 2026-12-02. No formal penetration test has been done.
 
 PDF reports, payment gateway integration, password reset email, book availability waitlists/alerts, durable distributed login throttling, and full before/after audit diffs are not implemented. SMTP credentials and an external production account were not available for live-delivery verification.
 
@@ -189,9 +189,9 @@ No screenshots are included yet. Add current application screenshots here after 
 
 ## Known limitations
 
-- The backend passed `mvn --batch-mode verify` on an actual Temurin Java 17 JDK. Six MySQL/Testcontainers tests were skipped because Docker is not installed; MySQL migration and locking behavior remains unverified.
+- The backend passed `mvn --batch-mode clean verify` on Temurin OpenJDK 17.0.21.1. Six MySQL/Testcontainers tests were skipped because Docker is not installed; MySQL migration and locking behavior remains unverified.
 - Docker Compose validation, image builds, health checks, Nginx behavior, and frontend-to-API operation were not executed because Docker is unavailable.
 - There are no browser-driven end-to-end tests. UI tests cover authentication, role-based navigation, catalog search/borrowing, and returns; fine, notification, and dashboard UI states still need broader coverage.
 - The in-memory authentication throttle does not coordinate across multiple backend instances. JWTs in `sessionStorage` remain readable by injected scripts.
-- `pnpm audit` found no known frontend vulnerabilities on 2026-12-02. OSV Scanner reported backend Maven advisories; an OWASP Dependency-Check run failed before analysis because an NVD API key was missing. No formal penetration test has been performed. See [`CODE_REVIEW.md`](CODE_REVIEW.md) for the source review and verification limits.
+- `pnpm audit` and final OSV Scanner checks found no known frontend or backend dependency advisories on 2026-12-02. No formal penetration test has been performed. See [`CODE_REVIEW.md`](CODE_REVIEW.md) for the source review and verification limits.
 
