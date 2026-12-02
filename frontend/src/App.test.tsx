@@ -15,6 +15,13 @@ function renderApp(path = '/') {
   return render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
 }
 
+function signInAsMember() {
+  sessionStorage.setItem('library-user', JSON.stringify({
+    id: 1, name: 'Test Member', email: 'member@example.test', role: 'MEMBER', accountStatus: 'ACTIVE',
+  }))
+  sessionStorage.setItem('library-token', 'test-member-token')
+}
+
 describe('authentication and role navigation', () => {
   beforeEach(() => {
     sessionStorage.clear()
@@ -63,5 +70,45 @@ describe('authentication and role navigation', () => {
     expect(await screen.findByRole('link', { name: 'Members' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Audit log' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Preferences' })).not.toBeInTheDocument()
+  })
+
+  it('searches the catalog and borrows an available book', async () => {
+    signInAsMember()
+    mockedApi.get.mockResolvedValue({ data: {
+      content: [{ id: 7, title: 'The Pragmatic Programmer', author: 'Andy Hunt', genre: 'Computer Science', availableCopies: 1 }],
+      totalPages: 1,
+    } } as never)
+    mockedApi.post.mockResolvedValue({ data: { dueDate: '2026-12-16' } } as never)
+
+    renderApp('/books')
+    expect(await screen.findByRole('heading', { name: 'The Pragmatic Programmer' })).toBeInTheDocument()
+    const search = screen.getByPlaceholderText('Search by title, author, or ISBN')
+    await userEvent.type(search, 'pragmatic')
+    await waitFor(() => expect(mockedApi.get).toHaveBeenCalledWith('/books', expect.objectContaining({
+      params: expect.objectContaining({ search: 'pragmatic' }),
+    })))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Borrow' }))
+    expect(await screen.findByText('Book borrowed successfully. Due 2026-12-16.')).toBeInTheDocument()
+    expect(mockedApi.post).toHaveBeenCalledWith('/transactions/borrow', { bookId: 7 })
+  })
+
+  it('returns a book from the member loan list', async () => {
+    signInAsMember()
+    mockedApi.get.mockImplementation((url) => Promise.resolve({
+      data: String(url) === '/transactions/my' ? [{
+        id: 12,
+        book: { id: 7, title: 'The Pragmatic Programmer', author: 'Andy Hunt' },
+        borrowDate: '2026-12-01', dueDate: '2026-12-16', status: 'BORROWED',
+      }] : [],
+    } as never))
+    mockedApi.put.mockResolvedValue({ data: {} } as never)
+
+    renderApp('/transactions')
+    expect(await screen.findByText('The Pragmatic Programmer')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Return' }))
+
+    expect(await screen.findByText('Book returned successfully.')).toBeInTheDocument()
+    expect(mockedApi.put).toHaveBeenCalledWith('/transactions/12/return')
   })
 })

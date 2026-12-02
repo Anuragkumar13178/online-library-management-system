@@ -1,6 +1,6 @@
 # Code review and verification
 
-Reviewed against the source in this repository on 2026-11-29. The project already has a useful full-stack structure and working feature areas, so this review focused on correctness, security boundaries, concurrency, and evidence for the claims in the README.
+Reviewed against the latest fetched `main` and this branch on 2026-12-02. The project already has a useful full-stack structure and working feature areas, so this review focused on correctness, security boundaries, concurrency, and evidence for the claims in the README.
 
 ## Priority findings
 
@@ -48,24 +48,25 @@ Reviewed against the source in this repository on 2026-11-29. The project alread
 | HikariCP | Pool size, idle, timeout, lifetime, and validation settings are explicit in application properties and Compose. Values were reviewed but not load-tested. |
 | API validation/errors | DTO constraints and API exception mapping are reviewed; unit tests cover 404, 400, and 403 mappings. |
 | Docker | Compose, Dockerfiles, volume persistence, dependency health checks, and frontend proxy configuration were inspected. Docker is not installed here, so Compose could not be started or validated by the Docker CLI. Build contexts exclude local dependencies and secrets; services restart after unexpected exits. |
-| Frontend | Production TypeScript/Vite build succeeds. Vitest/React Testing Library checks required sign-in fields, login errors, and role-specific navigation. Browser workflow tests are not present. |
+| Frontend | Local `pnpm test`: 5 tests passed. Coverage checks required sign-in fields, login errors, role-specific navigation, catalog search/borrow, and loan return. `pnpm build` succeeds. `pnpm audit` found no known vulnerabilities across production and development dependencies on 2026-12-02. Browser workflow tests are not present. |
 
 ## Remaining work and limits
 
 - Run Flyway against a disposable MySQL 8.4 database, including an existing-schema baseline upgrade. The H2 concurrency tests are not substitutes for MySQL isolation and lock behavior.
 - Extend HTTP tests to notification preferences, audit access, and transaction rollback behavior.
-- Add scheduler tests with a controllable clock and broader UI coverage for borrowing/returns, fines, and notifications.
+- Add scheduler tests with a controllable clock and broader UI coverage for fines, notifications, and dashboard loading/error/empty states.
 - Run the MySQL Testcontainers suite and Compose stack in a Docker-enabled environment to verify migrations, locking, health checks, persistence, and Nginx proxy behavior.
-- Perform a dependency vulnerability review and a security review of a deployed TLS configuration before describing the system as production-ready.
+- Scan Maven dependencies against a vulnerability database and review a deployed TLS configuration before describing the system as production-ready. The frontend `pnpm audit` reported no known vulnerabilities on 2026-12-02.
 
 ## Reliability work in this update
 
 - Duplicate account registration now returns a conflict response rather than a generic client error.
 - Added MySQL 8.4 Testcontainers coverage for Flyway state/baseline upgrade, relational constraints, borrowing locks, double return, and fine/payment concurrency. These tests compiled but were skipped locally because Docker is unavailable.
 - Added MockMvc checks for authentication workflows, role checks, token invalidation, validation failures, and concurrency behavior; existing unit and H2 tests remain in place.
-- Added frontend tests and a GitHub Actions workflow for backend tests and frontend test/build checks.
+- Added Vitest/React Testing Library tests for sign-in fields, login errors, role navigation, catalog search/borrowing, and returning a loan. A separate GitHub Actions workflow runs backend tests and frontend test/build checks.
 - Added Docker build-context exclusions, restart policies, configurable frontend CORS origin, and basic static-response security headers in Nginx.
-- This workspace runs Java 27 while the project targets Java 17. CI pins Java 17; local backend results should be repeated with Java 17 before release.
+- Local verification on 2026-12-02: `mvn --batch-mode verify` passed 38 tests with 6 Docker-dependent MySQL tests skipped; the WAR package was built. Java 27 was used, while the project targets Java 17. CI pins Java 17; rerun locally on Java 17 before release.
+- Local frontend verification on 2026-12-02: `pnpm test` passed all 5 UI tests, `pnpm build` passed, and `pnpm audit` reported no known vulnerabilities. Docker Compose and the MySQL integration tests were not run because Docker is unavailable.
 
 ## Portfolio assessment
 

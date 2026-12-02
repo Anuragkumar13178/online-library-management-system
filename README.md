@@ -161,13 +161,13 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-The frontend has focused Vitest/React Testing Library checks for required sign-in fields, login failures, and member/librarian navigation. Run them with `pnpm test`. Backend tests also include HTTP registration/login, role access, token revocation, and API validation checks. `MySqlIntegrationTest` uses MySQL 8.4 Testcontainers to cover Flyway and database constraints/locking; it is skipped when Docker is unavailable. GitHub Actions runs the backend Maven suite and frontend tests/build on pushes and pull requests. Browser-based end-to-end tests have not been added yet.
+The frontend has Vitest/React Testing Library checks for required sign-in fields, login failures, member/librarian navigation, catalog search and borrowing, and returning a loan. Run them with `pnpm test`. Backend tests include HTTP registration/login, role access, token revocation, API validation, fine rules, and H2-backed concurrency checks. `MySqlIntegrationTest` uses MySQL 8.4 Testcontainers to cover Flyway and database constraints/locking; it is skipped when Docker is unavailable. GitHub Actions runs the backend Maven suite and frontend tests/build on pushes and pull requests. Browser-based end-to-end tests have not been added yet.
 
 The code review and verification matrix is in [`CODE_REVIEW.md`](CODE_REVIEW.md).
 
 ## Deployment and security notes
 
-Use unique production database credentials and a randomly generated JWT secret of at least 32 bytes. Restrict `CORS_ORIGIN` to the deployed frontend, use TLS for external database and browser connections, and keep SMTP and database credentials in the platform's secret store. Docker includes database/API health checks and persistent storage. The auth throttle is per-process memory, so it resets on restart and does not coordinate multiple API replicas. Logout and password changes increment the user's token version and invalidate all of that user's active JWTs. JWT storage in browser session storage means a successful script injection could access a token; continue to apply output encoding and input validation. This project has not had a formal penetration test or dependency vulnerability audit.
+Use unique production database credentials and a randomly generated JWT secret of at least 32 bytes. Restrict `CORS_ORIGIN` to the deployed frontend, use TLS for external database and browser connections, and keep SMTP and database credentials in the platform's secret store. Docker includes database/API health checks and persistent storage. The auth throttle is per-process memory, so it resets on restart and does not coordinate multiple API replicas. Logout and password changes increment the user's token version and invalidate all of that user's active JWTs. JWT storage in browser session storage means a successful script injection could access a token; continue to apply output encoding and input validation. The frontend dependency audit (`pnpm audit`, including development dependencies) reported no known vulnerabilities on 2026-12-02. The Maven dependency tree has not been checked against a vulnerability database, and no formal penetration test has been done.
 
 PDF reports, payment gateway integration, password reset email, book availability waitlists/alerts, durable distributed login throttling, and full before/after audit diffs are not implemented. SMTP credentials and an external production account were not available for live-delivery verification.
 
@@ -177,9 +177,9 @@ No screenshots are included yet. Add current application screenshots here after 
 
 ## Known limitations
 
-- MySQL/Testcontainers tests require Docker and could not be run in this workspace; they skip when Docker is absent.
+- The latest local backend run passed 38 tests; six MySQL/Testcontainers tests were skipped because Docker is not installed. The local Java runtime was Java 27, while the application targets Java 17, so repeat the backend suite on Java 17 before release.
 - Docker Compose images, health checks, volume persistence, and Nginx behavior were reviewed but not executed here.
-- There are no browser-driven end-to-end tests, and UI tests currently focus on authentication and role-based navigation.
+- There are no browser-driven end-to-end tests. UI tests cover authentication, role-based navigation, catalog search/borrowing, and returns; fine, notification, and dashboard UI states still need broader coverage.
 - The in-memory authentication throttle does not coordinate across multiple backend instances. JWTs in `sessionStorage` remain readable by injected scripts.
-- No formal penetration test or dependency vulnerability audit has been performed. See [`CODE_REVIEW.md`](CODE_REVIEW.md) for the source review and verification limits.
+- `pnpm audit` found no known frontend vulnerabilities on 2026-12-02; Maven dependencies have not had a vulnerability database scan. No formal penetration test has been performed. See [`CODE_REVIEW.md`](CODE_REVIEW.md) for the source review and verification limits.
 
