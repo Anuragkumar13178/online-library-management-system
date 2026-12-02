@@ -95,6 +95,8 @@ class MySqlIntegrationTest {
         try (var connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL_PASSWORD);
              var statement = connection.createStatement()) {
             statement.executeUpdate("create database library_baseline");
+            statement.execute("GRANT CREATE, ALTER, INDEX, REFERENCES, SELECT, INSERT, UPDATE " +
+                    "ON library_baseline.* TO 'library'@'%'");
         }
         Flyway.configure().dataSource(baselineUrl, "root", MYSQL_PASSWORD)
                 .locations("classpath:db/migration").target("1").load().migrate();
@@ -106,7 +108,7 @@ class MySqlIntegrationTest {
             statement.executeUpdate("drop table flyway_schema_history");
         }
 
-        Flyway upgraded = Flyway.configure().dataSource(baselineUrl, "root", MYSQL_PASSWORD)
+        Flyway upgraded = Flyway.configure().dataSource(baselineUrl, MYSQL.getUsername(), MYSQL.getPassword())
                 .locations("classpath:db/migration").baselineOnMigrate(true).baselineVersion("1").load();
         upgraded.migrate();
 
@@ -204,7 +206,7 @@ class MySqlIntegrationTest {
         Book book = new Book();
         book.setTitle(title);
         book.setAuthor("Integration Author");
-        book.setIsbn("MYSQL-" + UUID.randomUUID());
+        book.setIsbn("MYSQL-" + UUID.randomUUID().toString().replace("-", ""));
         book.initializeQuantity(quantity);
         return books.saveAndFlush(book);
     }
