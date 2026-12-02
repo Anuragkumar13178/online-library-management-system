@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Uses MySQL 8.4 so migration and row-lock behavior is tested on the production database engine. */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
         "spring.jpa.hibernate.ddl-auto=validate",
         "spring.flyway.enabled=true",
         "spring.flyway.baseline-on-migrate=true",
